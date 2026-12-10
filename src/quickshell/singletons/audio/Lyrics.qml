@@ -109,6 +109,9 @@ Item {
 
     function subscribe() {
         subscribers++;
+        if (root.hasLyrics || root.isMediaActive) {
+            syncPositionNow();
+        }
         triggerSearch();
     }
 
@@ -149,12 +152,13 @@ Item {
         return Math.max(0.20, 0.38 - ((d - 2) * 0.08));
     }
 
-    property var _preparedWords: new WeakMap()
+    property var _preparedWords: ({})
 
     function _getPreparedWords(modelData) {
         let words = modelData.words;
         if (!words || words.length === 0) return null;
-        let cached = root._preparedWords.get(modelData);
+        let key = modelData.time + "|" + modelData.text;
+        let cached = root._preparedWords[key];
         if (cached) return cached;
         let n = words.length;
         let out = new Array(n);
@@ -173,7 +177,7 @@ Item {
             let esc = w.text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
             out[i] = { time: w.time, end: end, sp: sp, esc: esc };
         }
-        root._preparedWords.set(modelData, out);
+        root._preparedWords[key] = out;
         return out;
     }
 
@@ -269,19 +273,40 @@ Item {
 
     onCurrentPositionChanged: root.nextBoundaryTime = root.computeNextBoundary()
 
+    function syncPositionNow() {
+        let pos = -1;
+        if (root.player) {
+            if (typeof root.player.positionChanged === "function") {
+                root.player.positionChanged();
+            }
+            pos = root.player.position;
+        } else {
+            pos = MprisController.livePosition;
+        }
+        if (typeof pos === "number" && isFinite(pos) && pos >= 0) {
+            root.polledPosition = pos;
+            root.currentPosition = pos;
+        }
+    }
+
     function refreshForLyrics() {
-        if (root.hasLyrics && positionTimer.running) root.currentPosition = root.polledPosition;
+        if (root.hasLyrics && root.subscribers > 0) {
+            root.syncPositionNow();
+        }
         root.nextBoundaryTime = root.computeNextBoundary();
     }
 
-    onLyricsChanged: root.refreshForLyrics()
+    onLyricsChanged: {
+        root._preparedWords = ({});
+        root.refreshForLyrics();
+    }
     onHasLyricsChanged: root.refreshForLyrics()
 
     Timer {
         id: positionTimer
         interval: 100
         repeat: true
-        running: root.subscribers > 0 && root.isMediaActive && (root.player ? root.player.isPlaying : false)
+        running: root.subscribers > 0 && root.hasLyrics && root.isMediaActive && (root.player ? root.player.isPlaying : false)
         onRunningChanged: {
             if (running) positionTimer.interval = 25;
         }
@@ -294,11 +319,7 @@ Item {
             } else {
                 root.applyPosition(MprisController.livePosition);
             }
-            if (!root.hasLyrics) {
-                positionTimer.interval = 250;
-            } else {
-                positionTimer.interval = (root.nextBoundaryTime - root.polledPosition < 0.3) ? 25 : 100;
-            }
+            positionTimer.interval = (root.nextBoundaryTime - root.polledPosition < 0.3) ? 25 : 100;
         }
     }
 
@@ -315,6 +336,7 @@ Item {
 
     Connections {
         target: MprisController
+        enabled: root.subscribers > 0
         function onLivePositionChanged() {
             if (!root.player || !root.player.isPlaying) {
                 root.currentPosition = MprisController.livePosition;
@@ -329,6 +351,7 @@ Item {
 
     Connections {
         target: root.player
+        enabled: root.subscribers > 0
         function onPositionChanged() {
             if (!root.player) return;
             if (root.player.isPlaying) {

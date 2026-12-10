@@ -128,6 +128,7 @@ Item {
     }
 
     property bool isHoveredOrHighlighted: (sliderMa.containsMouse || root.action_highlight) && root.enabled
+    property bool valueBubbleVisible: false
     property bool handleShouldShow: root.enabled && (root.alwaysShowHandle || root.isDragging)
 
     property real targetScale: {
@@ -345,7 +346,15 @@ Item {
             color: "#ffffff"
             opacity: handle.flashOpacity
             visible: !handleGlass.active && handle.flashOpacity > 0.001
-            PropertyAnimation on opacity { id: handleFlashAnim; to: 0; duration: 250; easing.type: Easing.OutCubic }
+        }
+
+        NumberAnimation {
+            id: handleFlashAnim
+            target: handle
+            property: "flashOpacity"
+            to: 0
+            duration: 250
+            easing.type: Easing.OutCubic
         }
 
         Text {
@@ -364,7 +373,7 @@ Item {
 
     Loader {
         id: valueBubbleLoader
-        active: root.showTooltip && (root.isHoveredOrHighlighted || (item && item.opacity > 0.001))
+        active: root.showTooltip && (root.isHoveredOrHighlighted || root.valueBubbleVisible)
         sourceComponent: Rectangle {
             id: valueBubble
             property real previewVal: root.valueAtPos(sliderMa.mouseX, sliderMa.mouseY)
@@ -373,6 +382,8 @@ Item {
             visible: opacity > 0.001
             opacity: shouldShow ? 1.0 : 0.0
             scale: shouldShow ? 1.0 : 0.85
+            onVisibleChanged: root.valueBubbleVisible = visible
+            Component.onCompleted: root.valueBubbleVisible = visible
 
             Behavior on opacity {
                 NumberAnimation {
